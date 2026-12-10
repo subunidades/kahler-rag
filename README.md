@@ -22,31 +22,17 @@ Documents can be `.txt`, `.md`, `.py` or `.hs` files.
 
 Everything works in Safari. The code runs in the Codespace, so nothing is installed on the iPad.
 
-### Set up
+### Set up and run
 
-1. Check that `.devcontainer/devcontainer.json` is in the repo. The iPad Files app can hide that folder during upload. If it's missing, tap **Add file → Create new file**, enter that path as the name, paste this and commit:
-
-```json
-{
-  "name": "kahler-rag",
-  "image": "mcr.microsoft.com/devcontainers/python:3.12",
-  "postCreateCommand": "pip install torch --index-url https://download.pytorch.org/whl/cpu && pip install -r requirements.txt"
-}
-```
-
-2. Tap **Code → Codespaces → Create codespace on main**. If the Codespaces tab is missing, choose **Request Desktop Website** from Safari's page menu.
-3. Wait for the setup command to finish.
-
-### Run
-
-In the terminal (**☰ → Terminal → New Terminal** if you don't see one), run these one at a time:
+1. Tap **Code → Codespaces → Create codespace on main**. If the Codespaces tab is missing, choose **Request Desktop Website** from Safari's page menu.
+2. In the terminal (**☰ → Terminal → New Terminal** if you don't see one), run:
 
 ```bash
-python test_geometry.py
+bash setup.sh
 python kahler_rag.py ask . --question "Which retrieval modes are there?"
 ```
 
-The `.` searches the repo's own files.
+`setup.sh` installs the CPU build of PyTorch and the other requirements, then runs the geometry checks. The `.` searches the repo's own files.
 
 ### Add your documents
 
@@ -55,7 +41,6 @@ Long-press in the file explorer and create a `docs` folder. Long-press that fold
 ### Tips
 
 - Use landscape, and a hardware keyboard if you have one.
-- To rebuild, tap **☰ → View → Command Palette** and type `Rebuild Container`.
 - The first `ask` downloads both models, and answers on CPU will be slow.
 - The default language model is very small, so check its answers against the listed sources.
 - Stop the Codespace when you're done, so it doesn't keep using your allowance.
@@ -91,6 +76,7 @@ Training saves `head.pt`, which `ask` and `eval` load automatically. Delete it t
 | File | Purpose |
 |---|---|
 | `kahler_rag.py` | The whole pipeline |
+| `setup.sh` | Codespaces setup |
 | `test_geometry.py` | Checks the identity start, the I, J, K symmetry and the Hermitian components |
 | `pairs.example.jsonl` | Training format |
 | `eval.example.jsonl` | Evaluation format |
