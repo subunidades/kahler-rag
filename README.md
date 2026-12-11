@@ -86,6 +86,45 @@ Training saves `head_<mode>.pt`, which `ask` and `eval` load for that mode. Dele
 
 `eval` reports Recall@1, Recall@4, MRR@4 and NDCG@4 over files (ranked by their best chunk), for untrained and trained heads. The example files only show the format: use many pairs of your own, and evaluate on questions you did not train on.
 
+## Stress test
+
+Test retrieval first, then answers. Put your own files in `docs`, ideally 20 or more: with only a few files, Recall@4 looks perfect no matter what.
+
+### 1. Compare the four modes
+
+Create `my_eval.jsonl` with at least 50 lines like this, using real filenames:
+
+```json
+{"question": "How do I reset the device?", "source": "manual.txt"}
+```
+
+Include easy questions, reworded ones that share few words with the text, and near-duplicate topics.
+
+```bash
+python kahler_rag.py eval docs --data my_eval.jsonl
+```
+
+### 2. Train, then compare again
+
+Create `my_pairs.jsonl` in the same format as the pairs example, using different questions from your eval set. This trains every mode and re-scores:
+
+```bash
+for m in cosine kahler hyperkahler quaternionic; do python kahler_rag.py train --data my_pairs.jsonl --mode $m; done && python kahler_rag.py eval docs --data my_eval.jsonl
+```
+
+The geometry earns its place only if it beats **trained cosine**, not just untrained cosine. A gap of one or two questions out of 50 is probably noise.
+
+### 3. Try to break the answers
+
+```bash
+python kahler_rag.py ask docs --question "YOUR QUESTION" --llm Qwen/Qwen2.5-1.5B-Instruct
+```
+
+- Ask something your documents don't cover. It should say it doesn't know.
+- Ask something with a false assumption and see whether it corrects you.
+- Ask something that needs two files and check that both are listed.
+- Ask the same thing three ways and check that the sources stay consistent.
+
 ## Files
 
 | File | Purpose |
