@@ -1,13 +1,14 @@
 """Build docs/, my_eval.jsonl and my_pairs.jsonl from the Allen Mouse Brain ontology.
 Run inside the Codespace (needs internet):  python make_atlas_docs.py
 """
-import json, random, urllib.request
+import json, os, random, urllib.request
 from collections import defaultdict
 from pathlib import Path
 
 URL = ("https://api.brain-map.org/api/v2/data/Structure/query.json"
        "?criteria=[graph_id$eq1]&num_rows=all")
-N_EVAL, N_TRAIN = 60, 400
+N_EVAL, N_TRAIN = 300, 800
+SEED = int(os.environ.get("SEED", "0"))
 
 rows = json.load(urllib.request.urlopen(URL, timeout=60))["msg"]
 by_id = {r["id"]: r for r in rows}
@@ -43,7 +44,7 @@ for r in rows:
     (docs / fname(r)).write_text(text[r["id"]], encoding="utf-8")
 
 pool = [r for r in rows if r.get("parent_structure_id") in by_id]
-random.Random(0).shuffle(pool)
+random.Random(SEED).shuffle(pool)
 ev, tr = pool[:N_EVAL], pool[N_EVAL:N_EVAL + N_TRAIN]   # disjoint structures
 
 eval_q = [lambda r: f"What is the parent structure of {r['name']}?",

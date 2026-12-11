@@ -165,6 +165,7 @@ def main():
     ap.add_argument("--embed-model", default=EMBED_MODEL)
     ap.add_argument("--llm", default=LLM_MODEL)
     ap.add_argument("--offline", action="store_true")
+    ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     if a.command != "train" and not a.folder:
         ap.error("this command needs a document folder")
@@ -173,11 +174,11 @@ def main():
     if a.command != "ask" and not a.data:
         ap.error("this command needs --data")
 
-    torch.manual_seed(0)
+    torch.manual_seed(a.seed)
     enc = Encoder(a.embed_model, a.offline)
 
     def checkpoint(mode):
-        return Path(a.head or f"head_{mode}.pt")
+        return Path(a.head or (f"head_{mode}.pt" if a.seed == 0 else f"head_{mode}_s{a.seed}.pt"))
 
     def make_head(mode=None):
         """Identity head, or the saved one for `mode` if it exists."""
