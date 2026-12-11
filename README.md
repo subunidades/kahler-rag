@@ -2,7 +2,7 @@
 
 Local retrieval-augmented generation in PyTorch, with retrieval scores built on Kähler and hyperkähler geometry. Embeddings, vector search and LLM inference run on your machine, with no external APIs.
 
-> **Status: experimental.** The geometry is tested. Retrieval quality with the real models has not been benchmarked, and no mode is known to beat cosine similarity.
+> **Status: experimental.** The geometry is tested. It runs in GitHub Codespaces, but retrieval quality has not been benchmarked, and no mode is known to beat cosine similarity.
 
 ## Commands
 
@@ -11,6 +11,7 @@ Requires Python 3 and runs on CUDA, Apple MPS or CPU. On an iPad, follow the Cod
 ```bash
 pip install -r requirements.txt
 python test_geometry.py
+python test_pipeline.py
 python kahler_rag.py ask path/to/docs --question "What does this project do?"
 ```
 
@@ -24,15 +25,28 @@ Everything works in Safari. The code runs in the Codespace, so nothing is instal
 
 ### Set up and run
 
-1. Tap **Code → Codespaces → Create codespace on main**. If the Codespaces tab is missing, choose **Request Desktop Website** from Safari's page menu.
-2. In the terminal (**☰ → Terminal → New Terminal** if you don't see one), run:
+1. Tap **Code → Codespaces → Create codespace on main** (or reopen your existing one). If the Codespaces tab is missing, choose **Request Desktop Website** from Safari's page menu.
+2. If no terminal is showing, tap **☰ → Terminal → New Terminal**.
+3. Copy this line with the copy button:
 
 ```bash
-bash setup.sh
-python kahler_rag.py ask . --question "Which retrieval modes are there?"
+git pull && bash setup.sh && python kahler_rag.py ask . --question "Which retrieval modes are there?"
 ```
 
-`setup.sh` installs the CPU build of PyTorch and the other requirements, then runs the geometry checks. The `.` searches the repo's own files.
+4. Tap inside the terminal, then press **⌘V** on a hardware keyboard, or long-press and choose **Paste**. Allow pasting if Safari asks.
+5. Press **return**.
+
+The line pulls the latest files, installs the requirements with the CPU build of PyTorch, runs both test files, then asks about the repo's own files.
+
+### Better answers
+
+The default language model is very small and can invent details. A larger one did better in a Codespace, but is a bigger download and slower:
+
+```bash
+python kahler_rag.py ask . --question "Which retrieval modes are there?" --llm Qwen/Qwen2.5-1.5B-Instruct
+```
+
+Check answers from either model against the listed files.
 
 ### Add your documents
 
@@ -42,7 +56,6 @@ Long-press in the file explorer and create a `docs` folder. Long-press that fold
 
 - Use landscape, and a hardware keyboard if you have one.
 - The first `ask` downloads both models, and answers on CPU will be slow.
-- The default language model is very small, so check its answers against the listed sources.
 - Stop the Codespace when you're done, so it doesn't keep using your allowance.
 
 ## How it works
@@ -65,7 +78,7 @@ The head commutes with the complex structures I, J, K (right multiplication). It
 ## Train and evaluate
 
 ```bash
-python kahler_rag.py train --data pairs.example.jsonl --mode hyperkahler
+python kahler_rag.py train --data pairs*example.jsonl --mode hyperkahler
 python kahler_rag.py eval path/to/docs --data my_eval.jsonl
 ```
 
@@ -81,8 +94,8 @@ Training saves `head_<mode>.pt`, which `ask` and `eval` load for that mode. Dele
 | `setup.sh` | Codespaces setup |
 | `test_geometry.py` | Checks the identity start, the I, J, K symmetry and the Hermitian components |
 | `test_pipeline.py` | Checks scoring modes, gradients, metrics and chunking |
-| `pairs.example.jsonl` | Training format |
-| `eval.example.jsonl` | Evaluation format |
+| `pairs_example.jsonl` | Training format |
+| `eval_example.jsonl` | Evaluation format |
 
 ## License
 
