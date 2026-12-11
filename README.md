@@ -69,7 +69,9 @@ python kahler_rag.py train --data pairs.example.jsonl --mode hyperkahler
 python kahler_rag.py eval path/to/docs --data my_eval.jsonl
 ```
 
-Training saves `head.pt`, which `ask` and `eval` load automatically. Delete it to return to the untrained head. The example files only show the format: use many pairs of your own, and evaluate on questions you did not train on.
+Training saves `head_<mode>.pt`, which `ask` and `eval` load for that mode. Delete it to return to the untrained head. Tune with `--epochs`, `--batch-size`, `--lr` and `--temp`.
+
+`eval` reports Recall@1, Recall@4, MRR@4 and NDCG@4 over files (ranked by their best chunk), for untrained and trained heads. The example files only show the format: use many pairs of your own, and evaluate on questions you did not train on.
 
 ## Files
 
@@ -78,6 +80,7 @@ Training saves `head.pt`, which `ask` and `eval` load automatically. Delete it t
 | `kahler_rag.py` | The whole pipeline |
 | `setup.sh` | Codespaces setup |
 | `test_geometry.py` | Checks the identity start, the I, J, K symmetry and the Hermitian components |
+| `test_pipeline.py` | Checks scoring modes, gradients, metrics and chunking |
 | `pairs.example.jsonl` | Training format |
 | `eval.example.jsonl` | Evaluation format |
 

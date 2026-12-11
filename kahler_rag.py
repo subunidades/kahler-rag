@@ -1,5 +1,5 @@
 """Local RAG in PyTorch with Kahler / hyperkahler retrieval. No external APIs."""
-import argparse, json
+import argparse, json, math, re
 from pathlib import Path
 import torch
 import torch.nn as nn
@@ -72,7 +72,7 @@ class Encoder:
         out = []
         for i in range(0, len(texts), batch):
             t = self.tok(texts[i:i + batch], padding=True, truncation=True,
-                         max_length=256, return_tensors="pt").to(device())
+                         max_length=512, return_tensors="pt").to(device())
             h = self.model(**t).last_hidden_state
             m = t["attention_mask"].unsqueeze(-1)
             out.append(F.normalize((h * m).sum(1) / m.sum(1), dim=-1))
@@ -84,9 +84,10 @@ def generate(question, passages, name, offline):
     tok = AutoTokenizer.from_pretrained(name, **kw)
     llm = AutoModelForCausalLM.from_pretrained(name, **kw).to(device()).eval()
     context = "\n\n".join(f"[{i}] {p}" for i, p in enumerate(passages, 1))
-    msgs = [{"role": "system", "content": "Answer only from the context and cite "
-             "passages like [1]. If the answer is not there, say you don't know."},
-            {"role": "user", "content": f"{context}\n\nQuestion: {question}"}]
+    msgs = [{"role": "system", "content": "You answer questions using the context. "
+             "Reply in complete sentences. If the context lacks the answer, say you don't know."},
+            {"role": "user", "content": f"Context:\n{context}\n\nQuestion: {question}\n"
+             "Write the answer in full sentences."}]
     inputs = tok.apply_chat_template(msgs, add_generation_prompt=True,
                                      return_dict=True, return_tensors="pt").to(device())
     with torch.no_grad():
@@ -95,15 +96,20 @@ def generate(question, passages, name, offline):
 
 # ---------------- corpus, search, training ----------------
 def load_chunks(root, words=150, overlap=30):
+    """(filename, text) chunks. Line breaks are kept; the filename is not embedded."""
+    if not 0 <= overlap < words:
+        raise ValueError("need 0 <= overlap < words")
     chunks, root = [], Path(root)
     for p in sorted(root.rglob("*")):
         if p.suffix not in {".txt", ".md", ".py", ".hs"} or not p.is_file():
             continue
-        toks = p.read_text(encoding="utf-8", errors="ignore").split()
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        spans = [m.span() for m in re.finditer(r"\S+", text)]
         name = p.relative_to(root).as_posix()
-        for s in range(0, len(toks), words - overlap):
-            chunks.append((name, f"{name}: " + " ".join(toks[s:s + words])))
-            if s + words >= len(toks):
+        for i in range(0, len(spans), words - overlap):
+            window = spans[i:i + words]
+            chunks.append((name, text[window[0][0]:window[-1][1]]))
+            if i + words >= len(spans):
                 break
     if not chunks:
         raise SystemExit(f"no readable files in {root}")
@@ -116,13 +122,27 @@ def read_jsonl(path):
 def search(head, q, D, mode, k=4):
     return head.score(q, D, mode)[0].topk(min(k, len(D))).indices.tolist()
 
-def train(head, q, d, mode, epochs=30, batch=32, lr=1e-3):
+def file_rank(head, q, D, mode, names, source):
+    """1-based rank of the first matching file (files ordered by their best chunk)."""
+    order = head.score(q, D, mode)[0].argsort(descending=True).tolist()
+    want = source.replace("\\", "/").lower()
+    files = dict.fromkeys(names[i] for i in order)
+    return next((r for r, n in enumerate(files, 1) if want in n.lower()), None)
+
+def metrics(ranks, k=4):
+    top = [r for r in ranks if r and r <= k]
+    n = len(ranks)
+    return {"R@1": sum(r == 1 for r in top) / n, f"R@{k}": len(top) / n,
+            f"MRR@{k}": sum(1 / r for r in top) / n,
+            f"NDCG@{k}": sum(1 / math.log2(r + 1) for r in top) / n}
+
+def train(head, q, d, mode, epochs=30, batch=32, lr=1e-3, temp=0.05):
     """InfoNCE: each question should score its own passage above the others."""
     opt = torch.optim.AdamW(head.parameters(), lr=lr, weight_decay=0.0)
     for epoch in range(epochs):
         total = 0.0
         for idx in torch.randperm(len(q), device=q.device).split(batch):
-            logits = head.score(q[idx], d[idx], mode) / 0.05
+            logits = head.score(q[idx], d[idx], mode) / temp
             loss = F.cross_entropy(logits, torch.arange(len(idx), device=q.device))
             opt.zero_grad()
             loss.backward()
@@ -137,7 +157,11 @@ def main():
     ap.add_argument("--question")
     ap.add_argument("--data", help="jsonl: train {question,passage}; eval {question,source}")
     ap.add_argument("--mode", choices=MODES, default="kahler")
-    ap.add_argument("--head", default="head.pt")
+    ap.add_argument("--head", help="checkpoint file (default: head_<mode>.pt)")
+    ap.add_argument("--epochs", type=int, default=30)
+    ap.add_argument("--batch-size", type=int, default=32)
+    ap.add_argument("--lr", type=float, default=1e-3)
+    ap.add_argument("--temp", type=float, default=0.05)
     ap.add_argument("--embed-model", default=EMBED_MODEL)
     ap.add_argument("--llm", default=LLM_MODEL)
     ap.add_argument("--offline", action="store_true")
@@ -151,15 +175,25 @@ def main():
 
     torch.manual_seed(0)
     enc = Encoder(a.embed_model, a.offline)
-    head = HyperKahlerHead(enc.model.config.hidden_size).to(device())
-    if a.command != "train" and Path(a.head).exists():
-        head.load_state_dict(torch.load(a.head, map_location=device(), weights_only=True))
+
+    def checkpoint(mode):
+        return Path(a.head or f"head_{mode}.pt")
+
+    def make_head(mode=None):
+        """Identity head, or the saved one for `mode` if it exists."""
+        head = HyperKahlerHead(enc.model.config.hidden_size).to(device())
+        if mode and checkpoint(mode).exists():
+            head.load_state_dict(torch.load(checkpoint(mode), map_location=device(),
+                                            weights_only=True))
+        return head
 
     if a.command == "train":
         rows = read_jsonl(a.data)
-        train(head, enc([r["question"] for r in rows]),
-              enc([r["passage"] for r in rows]), a.mode)
-        torch.save(head.state_dict(), a.head)
+        head = make_head()
+        train(head, enc([r["question"] for r in rows]), enc([r["passage"] for r in rows]),
+              a.mode, a.epochs, a.batch_size, a.lr, a.temp)
+        torch.save(head.state_dict(), checkpoint(a.mode))
+        print(f"saved {checkpoint(a.mode)}")
         return
 
     chunks = load_chunks(a.folder)
@@ -167,16 +201,23 @@ def main():
     if a.command == "eval":
         rows = read_jsonl(a.data)
         Q = enc([r["question"] for r in rows])
+        names = [name for name, _ in chunks]
         for mode in MODES:
-            hits = sum(any(r["source"] in chunks[i][0]
-                           for i in search(head, Q[n:n + 1], D, mode))
-                       for n, r in enumerate(rows))
-            print(f"{mode:13s} recall@4 = {hits / len(rows):.2f}")
+            heads = [("untrained", make_head())]
+            if checkpoint(mode).exists():
+                heads.append(("trained", make_head(mode)))
+            for label, head in heads:
+                with torch.no_grad():
+                    ranks = [file_rank(head, Q[n:n + 1], D, mode, names, r["source"])
+                             for n, r in enumerate(rows)]
+                row = "  ".join(f"{k}={v:.2f}" for k, v in metrics(ranks).items())
+                print(f"{mode:13s} {label:9s} {row}")
         return
+    head = make_head(a.mode)
     ids = search(head, enc([a.question]), D, a.mode)
     for n, i in enumerate(ids, 1):
         print(f"[{n}] {chunks[i][0]}")
-    print("\n" + generate(a.question, [chunks[i][1] for i in ids], a.llm, a.offline))
+    print("\n" + generate(a.question, [f"({chunks[i][0]}) {chunks[i][1]}" for i in ids], a.llm, a.offline))
 
 if __name__ == "__main__":
     main()
