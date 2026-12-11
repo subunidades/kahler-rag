@@ -2,60 +2,44 @@
 
 Local retrieval-augmented generation in PyTorch, with retrieval scores built on Kähler and hyperkähler geometry. Embeddings, vector search and LLM inference run on your machine, with no external APIs.
 
-> **Status: experimental.** The geometry is tested. It runs in GitHub Codespaces, but retrieval quality has not been benchmarked, and no mode is known to beat cosine similarity.
+> **Status: experimental, with a negative result.** The geometry is tested and the pipeline works end to end. On the one corpus benchmarked so far (the Allen Mouse Brain Atlas ontology, 5 seeds), **no geometric mode beat trained cosine similarity**. See [Results](#results).
 
-## Commands
+## Quick start
 
-Requires Python 3 and runs on CUDA, Apple MPS or CPU. On an iPad, follow the Codespaces steps below.
-
-```bash
-pip install -r requirements.txt
-python test_geometry.py
-python test_pipeline.py
-python kahler_rag.py ask path/to/docs --question "What does this project do?"
-```
-
-The first run downloads two models from Hugging Face. After that, add `--offline`. Use `--embed-model` and `--llm` to choose other models or local folders. The embedding size must be divisible by 4.
-
-Documents can be `.txt`, `.md`, `.py` or `.hs` files.
-
-## Run in GitHub Codespaces from an iPad
-
-Everything works in Safari. The code runs in the Codespace, so nothing is installed on the iPad.
-
-### Set up and run
-
-1. Tap **Code → Codespaces → Create codespace on main** (or reopen your existing one). If the Codespaces tab is missing, choose **Request Desktop Website** from Safari's page menu.
-2. If no terminal is showing, tap **☰ → Terminal → New Terminal**.
-3. Copy this line with the copy button:
+Requires Python 3 and runs on CUDA, Apple MPS or CPU.
 
 ```bash
-git pull && bash setup.sh && python kahler_rag.py ask . --question "Which retrieval modes are there?"
+bash setup.sh
+python kahler_rag.py ask . --question "Which retrieval modes are there?"
 ```
 
-4. Tap inside the terminal, then press **⌘V** on a hardware keyboard, or long-press and choose **Paste**. Allow pasting if Safari asks.
-5. Press **return**.
+`setup.sh` installs the CPU build of PyTorch (about 200 MB), then the other requirements, then runs both test files. Prefer it to `pip install -r requirements.txt` on a CPU machine: that command pulls the CUDA build, which is several gigabytes.
 
-The line pulls the latest files, installs the requirements with the CPU build of PyTorch, runs both test files, then asks about the repo's own files.
+The first run downloads two models from Hugging Face. After that, add `--offline`. Use `--embed-model` and `--llm` to choose other models or local folders. The embedding size must be divisible by 4. Documents can be `.txt`, `.md`, `.py` or `.hs` files. `path/to/docs` in examples is a placeholder: point the command at a folder that exists.
 
 ### Better answers
 
-The default language model is very small and can invent details. A larger one did better in a Codespace, but is a bigger download and slower:
+The default language model (`Qwen2.5-0.5B-Instruct`) is very small and invents details: asked to list the retrieval modes of this repo, it named three and made up a fourth name. `Qwen/Qwen2.5-1.5B-Instruct` listed all four correctly but still garbled two of the four descriptions. It is a larger download and slow on CPU, so expect several minutes per answer:
 
 ```bash
 python kahler_rag.py ask . --question "Which retrieval modes are there?" --llm Qwen/Qwen2.5-1.5B-Instruct
 ```
 
-Check answers from either model against the listed files.
+Retrieval and generation fail independently. Check answers against the listed source files.
 
-### Add your documents
+## Run in GitHub Codespaces from an iPad
 
-Long-press in the file explorer and create a `docs` folder. Long-press that folder, choose **Upload**, then replace `.` with `docs` in the command.
+Everything works in Safari. The code runs in the Codespace, so nothing is installed on the iPad.
 
-### Tips
+1. Tap **Code → Codespaces → Create codespace on main** (or reopen your existing one). If the Codespaces tab is missing, choose **Request Desktop Website** from Safari's page menu.
+2. If no terminal is showing, tap **☰ → Terminal → New Terminal**.
+3. Run `bash setup.sh`, then any command in this README. A fresh Codespace has nothing installed, so always start with `setup.sh`.
+4. To upload files, long-press in the file explorer and choose **Upload**.
+
+Tips:
 
 - Use landscape, and a hardware keyboard if you have one.
-- The first `ask` downloads both models, and answers on CPU will be slow.
+- Keep the tab in the foreground during long runs. For runs of 20+ minutes, start them with `nohup python multiseed.py > multiseed.log 2>&1 &` and follow with `tail -f multiseed.log`, so a dropped connection doesn't kill the job.
 - Stop the Codespace when you're done, so it doesn't keep using your allowance.
 
 ## How it works
@@ -64,7 +48,7 @@ Long-press in the file explorer and create a `docs` folder. Long-press that fold
 2. A local encoder (`all-MiniLM-L6-v2`) embeds them.
 3. Each vector is read as a vector of quaternions and passed through a quaternion-linear head.
 4. Chunks are ranked by exact search over the quaternionic Hermitian product `H = Σ conj(q)·d = g + i·ωI + j·ωJ + k·ωK`.
-5. A local LLM (`Qwen2.5-0.5B-Instruct`) answers from the top four chunks.
+5. A local LLM answers from the top four chunks.
 
 | `--mode` | Score |
 |---|---|
@@ -78,59 +62,71 @@ The head commutes with the complex structures I, J, K (right multiplication). It
 ## Train and evaluate
 
 ```bash
-python kahler_rag.py train --data pairs*example.jsonl --mode hyperkahler
+python kahler_rag.py train --data pairs_example.jsonl --mode hyperkahler
 python kahler_rag.py eval path/to/docs --data my_eval.jsonl
 ```
 
-Training saves `head_<mode>.pt`, which `ask` and `eval` load for that mode. Delete it to return to the untrained head. Tune with `--epochs`, `--batch-size`, `--lr` and `--temp`.
+- Training saves `head_<mode>.pt`, which `ask` and `eval` load for that mode. Delete it to return to the untrained head. With `--seed N` (N ≠ 0) the file is `head_<mode>_sN.pt`.
+- Tune with `--epochs`, `--batch-size`, `--lr`, `--temp` and `--seed`. The seed controls the training shuffle.
+- `eval` reports Recall@1, Recall@4, MRR@4 and NDCG@4 over files (ranked by their best chunk), for untrained and trained heads, and never calls the LLM, so it is fast.
+- Data formats: see `pairs_example.jsonl` (`{question, passage}`) and `eval_example.jsonl` (`{question, source}`). Train on different questions from the ones you evaluate on.
 
-`eval` reports Recall@1, Recall@4, MRR@4 and NDCG@4 over files (ranked by their best chunk), for untrained and trained heads. The example files only show the format: use many pairs of your own, and evaluate on questions you did not train on.
+## Reproduce the benchmark
 
-## Stress test
-
-Test retrieval first, then answers. Put your own files in `docs`, ideally 20 or more: with only a few files, Recall@4 looks perfect no matter what.
-
-### 1. Compare the four modes
-
-Create `my_eval.jsonl` with at least 50 lines like this, using real filenames:
-
-```json
-{"question": "How do I reset the device?", "source": "manual.txt"}
-```
-
-Include easy questions, reworded ones that share few words with the text, and near-duplicate topics.
+The benchmark uses the Allen Mouse Brain Atlas structure ontology (public API, about 1,300 brain regions), one text file per region.
 
 ```bash
-python kahler_rag.py eval docs --data my_eval.jsonl
+python make_atlas_docs.py     # builds docs/, my_eval.jsonl, my_pairs.jsonl
+bash run.sh                   # setup, build, eval untrained, train all modes, eval trained
+python multiseed.py           # 5 seeds, mean ± sd and paired differences vs cosine
 ```
 
-### 2. Train, then compare again
+- `make_atlas_docs.py` needs internet. Eval and training structures are disjoint. The `SEED` environment variable changes the split.
+- `multiseed.py` accepts seeds as arguments (`python multiseed.py 1 2 3`). On first run it patches `--seed` support into `kahler_rag.py` and `make_atlas_docs.py` (idempotent). Each seed takes about 5 minutes on a 2-core CPU Codespace.
+- `run.sh` skips setup if you set `SKIP_SETUP=1`.
 
-Create `my_pairs.jsonl` in the same format as the pairs example, using different questions from your eval set. This trains every mode and re-scores:
+## Results
 
-```bash
-for m in cosine kahler hyperkahler quaternionic; do python kahler_rag.py train --data my_pairs.jsonl --mode $m; done && python kahler_rag.py eval docs --data my_eval.jsonl
-```
+Trained heads, 300 eval questions and 800 training pairs per seed, mean ± sd over 5 seeds (different split and shuffle each seed):
 
-The geometry earns its place only if it beats **trained cosine**, not just untrained cosine. A gap of one or two questions out of 50 is probably noise.
+| Mode | R@1 | MRR@4 | NDCG@4 | R@1 diff vs cosine (paired) | Seeds won |
+|---|---|---|---|---|---|
+| cosine | 0.820 ± 0.019 | 0.882 | 0.904 | n/a | n/a |
+| kahler | 0.816 ± 0.023 | 0.882 | 0.906 | −0.004 ± 0.005 | 0/5 |
+| hyperkahler | 0.816 ± 0.023 | 0.880 | 0.904 | −0.004 ± 0.005 | 0/5 |
+| quaternionic | 0.820 ± 0.014 | 0.884 | 0.906 | −0.000 ± 0.007 | 1/5 |
 
-### 3. Try to break the answers
+- **Training helps every mode.** Untrained R@1 is about 0.68 to 0.73 and trained is about 0.80 to 0.85. The learned quaternion-linear head does this, and it helps cosine just as much.
+- **The scoring geometry adds nothing measurable on top.** A single 300-question split showed quaternionic ahead by 2 points, which vanished when averaged over splits. Split difficulty moves R@1 by about 5 points, more than any gap between modes, so single-split comparisons are unreliable.
+- **The learned Kähler weights stay near zero.** In one inspected `hyperkahler` head, `omega` was (−0.030, −0.009, 0.003), so the score is nearly plain cosine.
+- **Likely reason (a hypothesis, not tested):** the encoder was never trained to give groups of four dimensions a quaternionic meaning, so the imaginary components mostly carry noise.
 
-```bash
-python kahler_rag.py ask docs --question "YOUR QUESTION" --llm Qwen/Qwen2.5-1.5B-Instruct
-```
+Limits of this result: one corpus (short, keyword-heavy entries, where cosine is already strong), one encoder, one head design. It does not show the geometry can never help, for example with long prose, heavily reworded questions or an encoder trained for this structure.
 
-- Ask something your documents don't cover. It should say it doesn't know.
-- Ask something with a false assumption and see whether it corrects you.
-- Ask something that needs two files and check that both are listed.
-- Ask the same thing three ways and check that the sources stay consistent.
+## Stress test your own documents
+
+Use 20 or more real files: with only a few, Recall@4 looks perfect no matter what.
+
+1. **Eval questions.** Write `my_eval.jsonl` with at least 50 lines like `{"question": "How do I reset the device?", "source": "manual.txt"}`. Mix easy questions, reworded ones that share few words with the text, and near-duplicate topics.
+2. **Training pairs.** Write `my_pairs.jsonl` with a few hundred `{question, passage}` lines, using different questions from the eval set.
+3. **Compare untrained, then trained:**
+   ```bash
+   rm -f head_*.pt && python kahler_rag.py eval docs --data my_eval.jsonl | tee results_untrained.txt
+   for m in cosine kahler hyperkahler quaternionic; do python kahler_rag.py train --data my_pairs.jsonl --mode $m; done
+   python kahler_rag.py eval docs --data my_eval.jsonl | tee results_trained.txt
+   ```
+4. **Judge against trained cosine, not untrained.** A gap of one or two questions out of 50 is noise. Repeat over several splits before believing any difference.
+5. **Try to break the answers** with the LLM: ask something your documents don't cover (it should say it doesn't know), something with a false assumption, something that needs two files, and the same question worded three ways.
 
 ## Files
 
 | File | Purpose |
 |---|---|
 | `kahler_rag.py` | The whole pipeline |
-| `setup.sh` | Codespaces setup |
+| `setup.sh` | CPU setup, then runs both test files |
+| `run.sh` | Setup, atlas corpus, eval, train, eval |
+| `make_atlas_docs.py` | Builds the Allen atlas corpus, eval set and training pairs |
+| `multiseed.py` | Multi-seed benchmark with paired comparison |
 | `test_geometry.py` | Checks the identity start, the I, J, K symmetry and the Hermitian components |
 | `test_pipeline.py` | Checks scoring modes, gradients, metrics and chunking |
 | `pairs_example.jsonl` | Training format |
