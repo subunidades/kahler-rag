@@ -127,7 +127,9 @@ Use 20 or more real files: with only a few, Recall@4 looks perfect no matter wha
 | `run.sh` | Setup, atlas corpus, eval, train, eval |
 | `make_atlas_docs.py` | Builds the Allen atlas corpus, eval set and training pairs |
 | `multiseed.py` | Multi-seed benchmark with paired comparison |
-| `test_geometry.py` | Checks the identity start, the I, J, K symmetry and the Hermitian components |
+| `test_geometry.py` | Checks the identity start, the I, J, K symmetry and the Hermitian 
+| `eames.py` | Tests whether a scaling law fitted on 25–400 training pairs predicts error at 800 |
+components |
 | `test_pipeline.py` | Checks scoring modes, gradients, metrics and chunking |
 | `pairs_example.jsonl` | Training format |
 | `eval_example.jsonl` | Evaluation format |
