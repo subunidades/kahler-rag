@@ -48,8 +48,6 @@ python make_atlas_docs.py
 
 **Pass:** it prints `1327 structure files in docs/, 300 eval questions, 800 training pairs` (the counts can differ slightly if Allen updates the ontology). The script needs internet, which Codespaces has. It writes `docs/`, `my_eval.jsonl` and `my_pairs.jsonl`.
 
-If your copy still prints `60 eval questions, 400 training pairs`, it hasn't been patched yet. Run step 8 once and it patches itself, or use the multi-seed run, which patches it automatically.
-
 ### Step 6: Score the untrained modes
 
 ```bash
@@ -66,7 +64,7 @@ Embedding the 1,327 documents takes a minute or two with nothing printed.
 for m in cosine kahler hyperkahler quaternionic; do python kahler_rag.py train --data my_pairs.jsonl --mode $m; done && python kahler_rag.py eval docs --data my_eval.jsonl | tee results_trained.txt
 ```
 
-**Pass:** four runs of 30 epochs each ending in `saved head_<mode>.pt`, then eight result lines (untrained and trained for each mode). Training loss should drop from about 0.1 to under 0.01.
+**Pass:** four runs of 30 epochs each ending in `saved head_<mode>.pt`, then eight result lines (untrained and trained for each mode). Training loss should fall by a large factor from the first epoch to the last.
 
 Higher is better in every column. The question is whether a trained geometric mode beats **trained cosine**. One split can't answer that, which is what the next step is for.
 
@@ -83,8 +81,6 @@ Each seed builds a different random split, trains all four modes and evaluates. 
 
 **Pass:** the log ends with two blocks, `=== trained, mean +/- sd` and `=== paired difference vs cosine`. The quiet stretches during `evaluating` are normal.
 
-On first run it also patches `--seed` support into `kahler_rag.py` and `make_atlas_docs.py`. A harmless `DeprecationWarning` about `'count' is passed as positional argument` may appear.
-
 ### Step 9: Read the results
 
 | What you see | What it means |
@@ -94,7 +90,7 @@ On first run it also patches `--seed` support into `kahler_rag.py` and `make_atl
 | A mode wins 4+ of 5 seeds with mean diff well above its sd | A real effect worth confirming with more seeds (`python multiseed.py 6 7 8 9 10`) |
 | Untrained R@1 changes by several points between seeds | Split difficulty varies, which is why single splits mislead |
 
-Reference result from the first full run: all geometric modes tied trained cosine, with paired differences of −0.004, −0.004 and −0.000 in R@1 and at most 1 win in 5 seeds.
+Reference result with learning-rate decay: all geometric modes tied trained cosine, with paired R@1 differences of +0.006 (kahler), +0.000 (hyperkahler) and −0.000 (quaternionic), winning 3, 1 and 1 of 5 seeds.
 
 ### Step 10: Look at the learned Kähler weights (optional)
 
@@ -102,15 +98,30 @@ Reference result from the first full run: all geometric modes tied trained cosin
 python -c "import torch; print(torch.load('head_hyperkahler_s5.pt', weights_only=True)['omega'])"
 ```
 
-The three numbers are the learned weights on the imaginary parts. In the first run they were about −0.030, −0.009 and 0.003: close to zero, so the `hyperkahler` score was nearly plain cosine. Large values with no accuracy gain would need a different explanation.
+The three numbers are the learned weights on the imaginary parts. In a run made before learning-rate decay was added, they were about −0.030, −0.009 and 0.003: close to zero, so the `hyperkahler` score was nearly plain cosine. Large values with no accuracy gain would need a different explanation.
+
+### Step 11: Run the scaling test (optional)
+
+This asks whether a curve fitted on 100, 200 and 400 training pairs predicts the error at 800.
+
+```bash
+python make_atlas_docs.py
+python eames.py --seeds 3 4 5 6 7 --sizes 100 200 400 800 | tee eames_decay.txt
+```
+
+Run the first line even if `docs/` exists: `multiseed.py` leaves a different split behind.
+
+**Pass:** one line per trained head (80 in all), then a summary for each mode starting at `Fit on N=`. A positive miss means the prediction was too pessimistic. Compare the mean miss with its sd before reading anything into it. See [README.md](README.md#scaling-test) for reference numbers.
+
+Finished heads are saved in `eames_results.json`, so rerunning the same command carries on where it stopped. Changing the data, code or library versions retrains them.
 
 ## Part 3: Your own documents
 
-### Step 11: Add the documents
+### Step 12: Add the documents
 
 Long-press in the file explorer, choose **New Folder** and name it `mydocs`. Long-press it, choose **Upload** and pick your files (`.txt`, `.md`, `.py` or `.hs`; other types are ignored). Use 20 or more files: with only a few, Recall@4 looks perfect no matter what. Don't commit private documents to a public repo.
 
-### Step 12: Write the test questions
+### Step 13: Write the test questions
 
 Long-press an empty spot in the explorer, choose **New File** and name it `own_eval.jsonl`. Add at least 50 lines, one question each, with the file that holds the answer:
 
@@ -120,7 +131,7 @@ Long-press an empty spot in the explorer, choose **New File** and name it `own_e
 
 Mix easy questions, reworded ones that share few words with the text, and questions about near-duplicate topics.
 
-### Step 13: Write the training pairs
+### Step 14: Write the training pairs
 
 Make `own_pairs.jsonl` the same way. Each line is a question and the passage that answers it, copied from your documents:
 
@@ -128,9 +139,9 @@ Make `own_pairs.jsonl` the same way. Each line is a question and the passage tha
 {"question": "What restarts the unit?", "passage": "Hold the power button for ten seconds to reset the device."}
 ```
 
-Use different questions from step 12. A few hundred pairs is a reasonable goal; very few will just be memorized.
+Use different questions from step 13. A few hundred pairs is a reasonable goal; very few will just be memorized.
 
-### Step 14: Check your two files
+### Step 15: Check your two files
 
 ```bash
 python -c "
@@ -146,7 +157,7 @@ print('reused questions:', len({r['question'] for r in e} & {r['question'] for r
 
 **Pass:** no missing files and 0 reused questions. A `JSONDecodeError` means a line is mistyped; check for curly quotes.
 
-### Step 15: Score and train on your documents
+### Step 16: Score and train on your documents
 
 ```bash
 rm -f head_*.pt && python kahler_rag.py eval mydocs --data own_eval.jsonl | tee own_untrained.txt
@@ -157,7 +168,7 @@ With 50 questions, one question is 2 points of R@1, so a gap of one or two quest
 
 ## Part 4: Answers and offline use
 
-### Step 16: Compare sources across modes
+### Step 17: Compare sources across modes
 
 Replace `YOUR QUESTION`. This lists the retrieved files and an answer for each mode, so it takes a while:
 
@@ -165,7 +176,7 @@ Replace `YOUR QUESTION`. This lists the retrieved files and an answer for each m
 for m in cosine kahler hyperkahler quaternionic; do echo "== $m"; python kahler_rag.py ask mydocs --question "YOUR QUESTION" --mode $m; done
 ```
 
-### Step 17: Try to break the answers
+### Step 18: Try to break the answers
 
 Run this once for each kind of question below:
 
@@ -183,7 +194,7 @@ python kahler_rag.py ask mydocs --question "YOUR QUESTION" --llm Qwen/Qwen2.5-1.
 
 The 1.5B model needs about 6 GB of RAM in fp32. On a 2-core, 8 GB Codespace it is tight but worked. If you see `Killed`, switch to a 4-core Codespace or stay on the 0.5B model.
 
-### Step 18: Check it runs offline
+### Step 19: Check it runs offline
 
 ```bash
 HF_HUB_OFFLINE=1 python kahler_rag.py ask mydocs --question "YOUR QUESTION" --offline
@@ -191,9 +202,9 @@ HF_HUB_OFFLINE=1 python kahler_rag.py ask mydocs --question "YOUR QUESTION" --of
 
 **Pass:** you get an answer with no downloads. This only works after the models have been downloaded once in this Codespace.
 
-### Step 19: Save results and stop
+### Step 20: Save results and stop
 
-Long-press each results file (`results_untrained.txt`, `results_trained.txt`, `multiseed.log`) and choose **Download**. Then go to `github.com/codespaces`, tap **⋯** and choose **Stop codespace**.
+Long-press each results file (`results_untrained.txt`, `results_trained.txt`, `multiseed.log`, `eames_decay.txt`, `eames_results.json`) and choose **Download**. Then go to `github.com/codespaces`, tap **⋯** and choose **Stop codespace**.
 
 ## Troubleshooting
 
@@ -204,7 +215,6 @@ Long-press each results file (`results_untrained.txt`, `results_trained.txt`, `m
 | `bash: [200~python: command not found` | A paste artifact from the terminal. Retype or re-paste the command |
 | Terminal silent for minutes | Normal during embedding and generation. Check with `top` in a second terminal: high Python CPU means it is working |
 | `Killed` | Out of memory. Use the 0.5B model or a 4-core Codespace |
-| `DeprecationWarning: 'count' is passed as positional argument` | Harmless, from the one-time patch in `multiseed.py` |
 | `JSONDecodeError` | A mistyped line in a `.jsonl` file, often curly quotes |
 | `make_atlas_docs.py` fails on the download | Check internet access and retry. The Allen API may be slow or briefly down |
 | Results differ slightly from a previous run | Seed 0 is the default. Use `--seed N` for reproducible variation |
@@ -219,6 +229,7 @@ Long-press each results file (`results_untrained.txt`, `results_trained.txt`, `m
 | `run.sh` | Setup, atlas corpus, eval, train, eval in one go |
 | `make_atlas_docs.py` | Builds the Allen atlas corpus, eval set and training pairs |
 | `multiseed.py` | Multi-seed benchmark with paired comparison |
+| `eames.py` | Scaling-law test: predicts error at 800 training pairs from fewer |
 | `test_geometry.py` | Checks the identity start, the I, J, K symmetry and the Hermitian components |
 | `test_pipeline.py` | Checks scoring modes, gradients, metrics and chunking |
 | `pairs_example.jsonl` | Training format |
