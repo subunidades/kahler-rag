@@ -139,6 +139,7 @@ def metrics(ranks, k=4):
 def train(head, q, d, mode, epochs=30, batch=32, lr=1e-3, temp=0.05):
     """InfoNCE: each question should score its own passage above the others."""
     opt = torch.optim.AdamW(head.parameters(), lr=lr, weight_decay=0.0)
+    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs * math.ceil(len(q) / batch))
     for epoch in range(epochs):
         total = 0.0
         for idx in torch.randperm(len(q), device=q.device).split(batch):
@@ -147,6 +148,7 @@ def train(head, q, d, mode, epochs=30, batch=32, lr=1e-3, temp=0.05):
             opt.zero_grad()
             loss.backward()
             opt.step()
+            sched.step()
             total += loss.item() * len(idx)
         print(f"epoch {epoch + 1}: loss {total / len(q):.4f}")
 
