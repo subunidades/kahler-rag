@@ -91,17 +91,34 @@ Trained heads, 300 eval questions and 800 training pairs per seed, mean ± sd ov
 
 | Mode | R@1 | MRR@4 | NDCG@4 | R@1 diff vs cosine (paired) | Seeds won |
 |---|---|---|---|---|---|
-| cosine | 0.820 ± 0.019 | 0.882 | 0.904 | n/a | n/a |
-| kahler | 0.816 ± 0.023 | 0.882 | 0.906 | −0.004 ± 0.005 | 0/5 |
-| hyperkahler | 0.816 ± 0.023 | 0.880 | 0.904 | −0.004 ± 0.005 | 0/5 |
-| quaternionic | 0.820 ± 0.014 | 0.884 | 0.906 | −0.000 ± 0.007 | 1/5 |
+| cosine | 0.824 ± 0.018 | 0.888 | 0.908 | n/a | n/a |
+| kahler | 0.830 ± 0.014 | 0.890 | 0.912 | +0.006 ± 0.011 | 3/5 |
+| hyperkahler | 0.824 ± 0.018 | 0.888 | 0.908 | +0.000 ± 0.007 | 1/5 |
+| quaternionic | 0.824 ± 0.017 | 0.890 | 0.908 | −0.000 ± 0.007 | 1/5 |
 
 - **Training helps every mode.** Untrained R@1 is about 0.68 to 0.73 and trained is about 0.80 to 0.85. The learned quaternion-linear head does this, and it helps cosine just as much.
 - **The scoring geometry adds nothing measurable on top.** A single 300-question split showed quaternionic ahead by 2 points, which vanished when averaged over splits. Split difficulty moves R@1 by about 5 points, more than any gap between modes, so single-split comparisons are unreliable.
-- **The learned Kähler weights stay near zero.** In one inspected `hyperkahler` head, `omega` was (−0.030, −0.009, 0.003), so the score is nearly plain cosine.
+- **The learned Kähler weights stay near zero.** In one head inspected before learning-rate decay was added, `omega` was (−0.030, −0.009, 0.003), so the score is nearly plain cosine.
 - **Likely reason (a hypothesis, not tested):** the encoder was never trained to give groups of four dimensions a quaternionic meaning, so the imaginary components mostly carry noise.
 
 Limits of this result: one corpus (short, keyword-heavy entries, where cosine is already strong), one encoder, one head design. It does not show the geometry can never help, for example with long prose, heavily reworded questions or an encoder trained for this structure.
+
+## Scaling test
+
+`eames.py` fits `E + A / N^alpha` to retrieval error (1 − MRR@4) at 100, 200 and 400 training pairs, then predicts the error at 800. A positive miss means the prediction was too pessimistic.
+
+    python eames.py --seeds 3 4 5 6 7 --sizes 100 200 400 800
+
+| Mode | Error at 800 (mean) | Miss, mean ± sd |
+|---|---|---|
+| cosine | 0.072 | +10 ± 18% |
+| kahler | 0.069 | +12 ± 11% |
+| hyperkahler | 0.071 | +10 ± 20% |
+| quaternionic | 0.069 | +14 ± 14% |
+
+The fit leans pessimistic, but this is not established: 6 of 20 runs missed the other way. At 800 pairs every seed trains on the same data, so seeds differ only in shuffle order there.
+
+History: a first run (seeds 0–2, sizes 25–800, constant learning rate) missed by +18 to +25%. The 100–800 window was chosen after seeing it. Cosine learning-rate decay was added after a second run, and the table reuses that run's seeds. The decay reduced the seed-to-seed spread at 800 pairs.
 
 ## Stress test your own documents
 
@@ -127,9 +144,8 @@ Use 20 or more real files: with only a few, Recall@4 looks perfect no matter wha
 | `run.sh` | Setup, atlas corpus, eval, train, eval |
 | `make_atlas_docs.py` | Builds the Allen atlas corpus, eval set and training pairs |
 | `multiseed.py` | Multi-seed benchmark with paired comparison |
-| `test_geometry.py` | Checks the identity start, the I, J, K symmetry and the Hermitian 
-| `eames.py` | Tests whether a scaling law fitted on 25–400 training pairs predicts error at 800 |
-components |
+| `eames.py` | Scaling-law test: predicts error at 800 training pairs from fewer |
+| `test_geometry.py` | Checks the identity start, the I, J, K symmetry and the Hermitian components |
 | `test_pipeline.py` | Checks scoring modes, gradients, metrics and chunking |
 | `pairs_example.jsonl` | Training format |
 | `eval_example.jsonl` | Evaluation format |
