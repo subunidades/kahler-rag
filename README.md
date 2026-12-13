@@ -82,7 +82,7 @@ python multiseed.py           # 5 seeds, mean ± sd and paired differences vs co
 ```
 
 - `make_atlas_docs.py` needs internet. Eval and training structures are disjoint. The `SEED` environment variable changes the split.
-- `multiseed.py` accepts seeds as arguments (`python multiseed.py 1 2 3`). On first run it patches `--seed` support into `kahler_rag.py` and `make_atlas_docs.py` (idempotent). Each seed takes about 5 minutes on a 2-core CPU Codespace.
+- `multiseed.py` accepts seeds as arguments (`python multiseed.py 1 2 3`). Each seed takes about 5 minutes on a 2-core CPU Codespace.
 - `run.sh` skips setup if you set `SKIP_SETUP=1`.
 
 ## Results
@@ -107,7 +107,10 @@ Limits of this result: one corpus (short, keyword-heavy entries, where cosine is
 
 `eames.py` fits `E + A / N^alpha` to retrieval error (1 − MRR@4) at 100, 200 and 400 training pairs, then predicts the error at 800. A positive miss means the prediction was too pessimistic.
 
-    python eames.py --seeds 3 4 5 6 7 --sizes 100 200 400 800
+```bash
+python make_atlas_docs.py     # default split (seed 0); multiseed.py leaves another one behind
+python eames.py --seeds 3 4 5 6 7 --sizes 100 200 400 800
+```
 
 | Mode | Error at 800 (mean) | Miss, mean ± sd |
 |---|---|---|
